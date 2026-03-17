@@ -1,0 +1,13 @@
+# FastAPI & Server
+fastapi==0.109.2
+uvicorn[standard]==0.27.1
+python-multipart==0.0.9
+
+# Computer Vision & AI
+opencv-python>=4.8.0
+ultralytics>=8.1.0
+mediapipe>=0.10.13,<0.10.30
+
+# Utilities
+numpy>=1.24.0,<2.0.0
+python-dotenv>=1.0.0

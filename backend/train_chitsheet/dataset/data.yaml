@@ -1,0 +1,10 @@
+﻿# YOLOv8 dataset config for chitsheet (single class)
+# Place your images in images/train and images/val
+# Place label files (.txt, one per image) in labels/train and labels/val
+# Label format: class_id x_center y_center width height (normalized 0-1)
+
+train: C:\Users\ronit\prototype\backend\train_chitsheet\dataset\images\train
+val: C:\Users\ronit\prototype\backend\train_chitsheet\dataset\images\val
+
+names:
+  0: chitsheet
