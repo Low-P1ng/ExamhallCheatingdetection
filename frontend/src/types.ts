@@ -16,6 +16,8 @@ export interface StreamStatusDetail {
   yaw?: number;
   roll?: number;
   person_detected?: boolean;
+  person_count?: number;
+  persons?: { id: number; bbox: [number, number, number, number] }[];
   cell_phone_detected?: boolean;
   book_detected?: boolean;
   chitsheet_detected?: boolean;
@@ -27,4 +29,5 @@ export interface Alert {
   type: "red" | "yellow";
   message: string;
   timestamp: number;
+  proof_url?: string | null;
 }

@@ -9,12 +9,14 @@ import cv2
 import json
 import os
 import time
+import uuid
 from typing import Optional, Tuple
 
 import numpy as np
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 load_dotenv()
@@ -37,6 +39,109 @@ _mp_face_mesh = None
 # Path for custom chitsheet model (place your trained chitsheet.pt here)
 _BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 CHITSHEET_MODEL_PATH = os.path.join(_BACKEND_DIR, "chitsheet.pt")
+
+# Proof snapshots (saved when a malpractice/red alert is triggered)
+PROOF_DIR = os.getenv("PROOF_DIR", os.path.join(_BACKEND_DIR, "proofs"))
+os.makedirs(PROOF_DIR, exist_ok=True)
+
+
+def save_proof_snapshot(frame_bgr: np.ndarray, proof_tag: str, wall_ts: float) -> Optional[str]:
+    """
+    Save a JPEG proof snapshot to disk and return a relative URL path (e.g. /proofs/<file>.jpg).
+    Returns None if encoding/saving fails.
+    """
+    try:
+        ts_ms = int(wall_ts * 1000)
+        safe_tag = "".join(ch for ch in proof_tag.lower() if ch.isalnum() or ch in ("-", "_"))[:32] or "alert"
+        fname = f"{ts_ms}_{safe_tag}_{uuid.uuid4().hex[:8]}.jpg"
+        out_path = os.path.join(PROOF_DIR, fname)
+        ok, jpeg = cv2.imencode(".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+        if not ok:
+            return None
+        with open(out_path, "wb") as f:
+            f.write(jpeg.tobytes())
+        return f"/proofs/{fname}"
+    except Exception:
+        return None
+
+
+def _iou_xyxy(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
+    ax1, ay1, ax2, ay2 = a
+    bx1, by1, bx2, by2 = b
+    ix1 = max(ax1, bx1)
+    iy1 = max(ay1, by1)
+    ix2 = min(ax2, bx2)
+    iy2 = min(ay2, by2)
+    iw = max(0, ix2 - ix1)
+    ih = max(0, iy2 - iy1)
+    inter = iw * ih
+    if inter <= 0:
+        return 0.0
+    a_area = max(0, ax2 - ax1) * max(0, ay2 - ay1)
+    b_area = max(0, bx2 - bx1) * max(0, by2 - by1)
+    denom = a_area + b_area - inter
+    return float(inter / denom) if denom > 0 else 0.0
+
+
+class PersonTracker:
+    """
+    Lightweight multi-person tracker based on IoU matching.
+    Assigns stable IDs across frames without extra dependencies.
+    """
+
+    def __init__(self, iou_threshold: float = 0.35, max_age_frames: int = 30):
+        self.iou_threshold = float(iou_threshold)
+        self.max_age_frames = int(max_age_frames)
+        self._next_id = 1
+        # id -> (bbox_xyxy, age_frames_since_seen)
+        self._tracks: dict[int, tuple[tuple[int, int, int, int], int]] = {}
+
+    def update(self, detections_xyxy: list[tuple[int, int, int, int]]) -> list[dict]:
+        # Age existing tracks
+        for tid, (bbox, age) in list(self._tracks.items()):
+            self._tracks[tid] = (bbox, age + 1)
+
+        assigned: dict[int, tuple[int, int, int, int]] = {}
+        used_det = set()
+
+        # Greedy match: for each detection, find best track by IoU
+        for det_idx, det in enumerate(detections_xyxy):
+            best_tid = None
+            best_iou = 0.0
+            for tid, (tb, age) in self._tracks.items():
+                if tid in assigned:
+                    continue
+                iou = _iou_xyxy(det, tb)
+                if iou > best_iou:
+                    best_iou = iou
+                    best_tid = tid
+            if best_tid is not None and best_iou >= self.iou_threshold:
+                assigned[best_tid] = det
+                used_det.add(det_idx)
+
+        # Create new tracks for unmatched detections
+        for det_idx, det in enumerate(detections_xyxy):
+            if det_idx in used_det:
+                continue
+            tid = self._next_id
+            self._next_id += 1
+            assigned[tid] = det
+
+        # Update tracks with assigned bboxes, reset age
+        for tid, det in assigned.items():
+            self._tracks[tid] = (det, 0)
+
+        # Drop old tracks
+        for tid, (bbox, age) in list(self._tracks.items()):
+            if age > self.max_age_frames:
+                del self._tracks[tid]
+
+        # Return current visible persons (assigned in this frame)
+        out = []
+        for tid, (x1, y1, x2, y2) in assigned.items():
+            out.append({"id": int(tid), "bbox": [int(x1), int(y1), int(x2), int(y2)]})
+        out.sort(key=lambda p: p["id"])
+        return out
 
 
 def get_yolo():
@@ -155,6 +260,22 @@ app.add_middleware(
 )
 
 
+@app.get("/proofs/{filename}")
+def get_proof(filename: str):
+    # Prevent invalid Windows filenames like "<file>.jpg)" from causing 500s.
+    # Only allow our generated pattern characters.
+    if not filename.endswith(".jpg"):
+        raise HTTPException(status_code=404, detail="Not found")
+    for ch in filename:
+        if not (ch.isalnum() or ch in ("-", "_", ".")):
+            raise HTTPException(status_code=404, detail="Not found")
+
+    path = os.path.join(PROOF_DIR, filename)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(path, media_type="image/jpeg")
+
+
 class PauseState(BaseModel):
     paused: bool
 
@@ -189,6 +310,7 @@ async def capture_and_emit(websocket: WebSocket):
     yolo = get_yolo()
     chitsheet_model = get_chitsheet_model()
     face_mesh = get_face_mesh()
+    person_tracker = PersonTracker()
 
     # COCO class indices: person (0), cell phone (67), book (73)
     PERSON_CLS = 0
@@ -239,6 +361,8 @@ async def capture_and_emit(websocket: WebSocket):
             person_detected = False
             cell_phone_detected = False
             book_detected = False
+            person_detections_xyxy: list[tuple[int, int, int, int]] = []
+            persons: list[dict] = []
             if results and len(results) > 0:
                 boxes = results[0].boxes
                 if boxes is not None:
@@ -251,8 +375,7 @@ async def capture_and_emit(websocket: WebSocket):
                         x1, y1, x2, y2 = map(int, xyxy)
                         if cls_id == PERSON_CLS:
                             person_detected = True
-                            cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-                            cv2.putText(frame, "person", (x1, y1 - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+                            person_detections_xyxy.append((x1, y1, x2, y2))
                         elif cls_id == CELL_PHONE_CLS:
                             cell_phone_detected = True
                             cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
@@ -261,6 +384,25 @@ async def capture_and_emit(websocket: WebSocket):
                             book_detected = True
                             cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 165, 255), 2)  # orange
                             cv2.putText(frame, "book", (x1, y1 - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 165, 255), 1)
+
+            # Update multi-person identities and draw them
+            if person_detections_xyxy:
+                persons = person_tracker.update(person_detections_xyxy)
+                for p in persons:
+                    x1, y1, x2, y2 = map(int, p["bbox"])
+                    pid = int(p["id"])
+                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                    cv2.putText(
+                        frame,
+                        f"person #{pid}",
+                        (x1, max(15, y1 - 8)),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.55,
+                        (0, 255, 0),
+                        2,
+                    )
+            else:
+                persons = []
 
             # --- Optional: custom chitsheet model (single class, index 0) ---
             chitsheet_detected = False
@@ -360,22 +502,26 @@ async def capture_and_emit(websocket: WebSocket):
                     if now_ts - last_alert_msg.get(key, 0) >= ALERT_COOLDOWN_SEC:
                         last_alert_msg[key] = now_ts
                         alert_id += 1
+                        proof_url = save_proof_snapshot(frame, "cheating_phone", wall_ts)
                         alerts.append({
                             "id": alert_id,
                             "type": "red",
                             "message": "Potential cheating: phone detected while looking down (not normal writing)",
                             "timestamp": wall_ts,
+                            "proof_url": proof_url,
                         })
                 elif chitsheet_detected and head_direction in LOOKING_DOWN_DIRECTIONS:
                     key = "cheating_chitsheet"
                     if now_ts - last_alert_msg.get(key, 0) >= ALERT_COOLDOWN_SEC:
                         last_alert_msg[key] = now_ts
                         alert_id += 1
+                        proof_url = save_proof_snapshot(frame, "cheating_chitsheet", wall_ts)
                         alerts.append({
                             "id": alert_id,
                             "type": "red",
                             "message": "Potential cheating: chitsheet detected while looking down (not normal writing)",
                             "timestamp": wall_ts,
+                            "proof_url": proof_url,
                         })
                 elif cell_phone_detected:
                     if head_direction == "Straight":
@@ -405,11 +551,13 @@ async def capture_and_emit(websocket: WebSocket):
                     if now_ts - last_alert_msg.get(key, 0) >= ALERT_COOLDOWN_SEC:
                         last_alert_msg[key] = now_ts
                         alert_id += 1
+                        proof_url = save_proof_snapshot(frame, "chitsheet", wall_ts)
                         alerts.append({
                             "id": alert_id,
                             "type": "red",
                             "message": "Chitsheet / cheat sheet detected",
                             "timestamp": wall_ts,
+                            "proof_url": proof_url,
                         })
                 if book_detected:
                     key = "book"
@@ -420,6 +568,17 @@ async def capture_and_emit(websocket: WebSocket):
                             "id": alert_id,
                             "type": "yellow",
                             "message": "Book in frame",
+                            "timestamp": wall_ts,
+                        })
+                if len(persons) >= 2:
+                    key = "multi_person"
+                    if now_ts - last_alert_msg.get(key, 0) >= ALERT_COOLDOWN_SEC:
+                        last_alert_msg[key] = now_ts
+                        alert_id += 1
+                        alerts.append({
+                            "id": alert_id,
+                            "type": "yellow",
+                            "message": f"Multiple persons detected: {len(persons)}",
                             "timestamp": wall_ts,
                         })
             _, jpeg = cv2.imencode(".jpg", frame)
@@ -437,6 +596,8 @@ async def capture_and_emit(websocket: WebSocket):
                     "yaw": round(yaw_deg, 1),
                     "roll": round(roll_deg, 1),
                     "person_detected": person_detected,
+                    "person_count": len(persons),
+                    "persons": persons,
                     "cell_phone_detected": cell_phone_detected,
                     "book_detected": book_detected,
                     "chitsheet_detected": chitsheet_detected,

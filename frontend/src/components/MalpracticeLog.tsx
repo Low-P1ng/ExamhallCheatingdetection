@@ -1,4 +1,5 @@
 import type { Alert } from "../types";
+import { getApiBase } from "../config";
 
 interface MalpracticeLogProps {
   alerts: Alert[];
@@ -24,6 +25,16 @@ export function MalpracticeLog({ alerts }: MalpracticeLogProps) {
                 Malpractice detected
               </p>
               <p className="text-slate-200 text-sm mt-1">{a.message}</p>
+              {a.proof_url && (
+                <a
+                  className="text-xs text-sky-300 hover:text-sky-200 underline mt-2 inline-block"
+                  href={`${getApiBase()}${a.proof_url}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View proof snapshot
+                </a>
+              )}
               <time className="text-xs text-slate-500 mt-1 block">
                 {new Date(a.timestamp * 1000).toLocaleTimeString()}
               </time>
