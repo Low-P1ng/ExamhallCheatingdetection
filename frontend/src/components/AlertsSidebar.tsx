@@ -20,15 +20,15 @@ export function AlertsSidebar({ alerts }: AlertsSidebarProps) {
           <li
             key={a.id}
             className={`rounded-lg border px-3 py-2 text-sm ${
-              a.level === "red"
+              a.type === "red"
                 ? "border-alert-red/50 bg-red-950/30 text-red-200"
                 : "border-alert-yellow/50 bg-amber-950/30 text-amber-200"
             }`}
           >
-            <span className="font-medium capitalize">{a.level}</span>
+            <span className="font-medium capitalize">{a.type}</span>
             <p className="mt-1 text-slate-300">{a.message}</p>
             <time className="text-xs text-slate-500 mt-1 block">
-              {new Date(a.ts * 1000).toLocaleTimeString()}
+              {new Date(a.timestamp * 1000).toLocaleTimeString()}
             </time>
           </li>
         ))}

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { CameraFeed } from "../components/CameraFeed";
 import { LiveClock } from "../components/LiveClock";
 import { MetricsBar } from "../components/MetricsBar";
+import { HallSessionPanel } from "../components/HallSessionPanel";
 import { MalpracticeLog } from "../components/MalpracticeLog";
 import { PauseToggle } from "../components/PauseToggle";
 import { AlertTimeline } from "../components/AlertTimeline";
@@ -9,7 +10,8 @@ import { useStream } from "../hooks/useStream";
 import { usePause } from "../hooks/usePause";
 
 export function AdminDashboard() {
-  const { frame, status, statusDetail, alerts, paused, connected, error, reconnect } = useStream();
+  const { frame, status, statusDetail, hallStatus, alerts, paused, connected, error, reconnect } =
+    useStream();
   const { paused: pauseState, setPause, loading, fetchPause } = usePause();
 
   useEffect(() => {
@@ -20,7 +22,7 @@ export function AdminDashboard() {
   const hasRedAlert = alerts.some((a) => a.type === "red");
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100 flex flex-col">
+    <div className="h-screen min-h-0 overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100 flex flex-col">
       {/* Header: title + live clock + connection status */}
       <header className="flex-shrink-0 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl">
         <div className="px-6 py-3 flex flex-wrap items-center justify-between gap-4 max-w-7xl mx-auto">
@@ -65,7 +67,7 @@ export function AdminDashboard() {
       </header>
 
       {/* Main: 70% camera grid (left) | 30% sidebar (right) */}
-      <main className="flex-1 flex min-h-0 p-4 md:p-6 gap-4 md:gap-6 max-w-7xl mx-auto w-full">
+      <main className="flex-1 flex min-h-0 overflow-hidden p-4 md:p-6 gap-4 md:gap-6 max-w-7xl mx-auto w-full">
         {/* Left: Camera grid — 70% */}
         <section className="flex-[7] min-w-0 flex flex-col space-y-4">
           <div className="rounded-2xl bg-slate-900/80 border border-slate-800/80 shadow-2xl shadow-slate-900/60 p-3 flex-1 flex flex-col min-h-0">
@@ -79,7 +81,7 @@ export function AdminDashboard() {
 
           {/* Mini camera grid (future cameras / offline views) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px]">
-            {["Camera 2: Hall B", "Camera 3: Corridor", "Camera 4: Reserve"].map((label, idx) => (
+            {["Camera 2: Hall B", "Camera 3: Corridor", "Camera 4: Reserve"].map((label) => (
               <div
                 key={label}
                 className="relative rounded-xl border border-slate-800/80 bg-slate-950/70 px-3 py-2.5 flex flex-col justify-between min-h-[90px] shadow-inner shadow-slate-950/80"
@@ -102,18 +104,23 @@ export function AdminDashboard() {
           </div>
         </section>
 
-        {/* Right: Alerts & metrics — 30% */}
-        <aside className="w-[30%] min-w-[280px] max-w-[400px] flex flex-col gap-4">
-          <div className="rounded-2xl bg-slate-900/85 border border-slate-800/80 shadow-xl shadow-slate-950/70 p-4 flex flex-col min-h-0 flex-1">
-            <MetricsBar
-              statusDetail={statusDetail}
-              statusLine={status}
-              paused={displayPaused}
-            />
-            <div className="mt-4 flex-1 min-h-0">
+        {/* Right: Alerts & metrics — 30% (log scrolls inside panel, not the page) */}
+        <aside className="w-[30%] min-w-[280px] max-w-[400px] flex flex-col min-h-0">
+          <div className="rounded-2xl bg-slate-900/85 border border-slate-800/80 shadow-xl shadow-slate-950/70 p-4 flex flex-col flex-1 min-h-0 overflow-hidden max-h-full">
+            <div className="flex-shrink-0 space-y-3">
+              <MetricsBar
+                statusDetail={statusDetail}
+                statusLine={status}
+                paused={displayPaused}
+              />
+              <HallSessionPanel hall={hallStatus} />
+            </div>
+            <div className="mt-4 flex-1 min-h-0 overflow-hidden flex flex-col">
               <MalpracticeLog alerts={alerts} />
             </div>
-            <AlertTimeline alerts={alerts} />
+            <div className="flex-shrink-0 mt-3 min-h-0">
+              <AlertTimeline alerts={alerts} />
+            </div>
           </div>
         </aside>
       </main>
