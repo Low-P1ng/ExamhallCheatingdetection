@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import type { StreamPayload, StreamStatusDetail, Alert } from "../types";
+import type { StreamPayload, StreamStatusDetail, Alert, HallStatus } from "../types";
 import { getWsBaseUrl, BACKEND_URL_NOT_SET } from "../config";
 
 const getWsUrl = () => `${getWsBaseUrl()}/ws/admin`;
@@ -19,6 +19,7 @@ export function useStream() {
   const [statusDetail, setStatusDetail] = useState<StreamStatusDetail>({});
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [paused, setPaused] = useState(false);
+  const [hallStatus, setHallStatus] = useState<HallStatus | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -45,6 +46,7 @@ export function useStream() {
         if (data.frame != null) setFrame(data.frame);
         if (typeof data.status === "string") setStatus(data.status);
         if (data.status_detail) setStatusDetail(data.status_detail);
+        if (data.hall_status) setHallStatus(data.hall_status);
         if (Array.isArray(data.alerts)) setAlerts((prev) => [...data.alerts!, ...prev].slice(0, 100));
         if (typeof data.paused === "boolean") setPaused(data.paused);
       } catch {
@@ -89,5 +91,15 @@ export function useStream() {
     return () => disconnect();
   }, [connect, disconnect]);
 
-  return { frame, status, statusDetail, alerts, paused, connected, error, reconnect: connect };
+  return {
+    frame,
+    status,
+    statusDetail,
+    hallStatus,
+    alerts,
+    paused,
+    connected,
+    error,
+    reconnect: connect,
+  };
 }
