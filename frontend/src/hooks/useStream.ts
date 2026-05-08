@@ -23,14 +23,19 @@ export function useStream() {
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(0);
+  const reconnectAttemptsRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const connect = useCallback(() => {
+    if (!mountedRef.current) return;
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    if (wsRef.current?.readyState === WebSocket.CONNECTING) return;
     setError(null);
     const ws = new WebSocket(getWsUrl());
     wsRef.current = ws;
 
     ws.onopen = () => {
+      reconnectAttemptsRef.current = 0;
       setConnected(true);
       setError(null);
     };
@@ -45,7 +50,19 @@ export function useStream() {
         if (data.frame != null) setFrame(data.frame);
         if (typeof data.status === "string") setStatus(data.status);
         if (data.status_detail) setStatusDetail(data.status_detail);
-        if (Array.isArray(data.alerts)) setAlerts((prev) => [...data.alerts!, ...prev].slice(0, 100));
+        if (Array.isArray(data.alerts)) {
+          setAlerts((prev) => {
+            const merged = [...data.alerts!, ...prev];
+            const seen = new Set<number>();
+            const deduped: Alert[] = [];
+            for (const a of merged) {
+              if (seen.has(a.id)) continue;
+              seen.add(a.id);
+              deduped.push(a);
+            }
+            return deduped.slice(0, 100);
+          });
+        }
         if (typeof data.paused === "boolean") setPaused(data.paused);
       } catch {
         setError("Invalid payload");
@@ -55,12 +72,14 @@ export function useStream() {
     ws.onclose = () => {
       setConnected(false);
       wsRef.current = null;
+      reconnectAttemptsRef.current += 1;
+      const backoffMs = Math.min(10000, 2000 * reconnectAttemptsRef.current);
       if (BACKEND_URL_NOT_SET && isLikelyProduction()) {
         setError(VERCEL_HINT);
       } else {
         setError("WebSocket disconnected. Reconnecting…");
       }
-      reconnectTimeoutRef.current = setTimeout(connect, 2000);
+      reconnectTimeoutRef.current = setTimeout(connect, backoffMs);
     };
 
     ws.onerror = () => {
@@ -70,6 +89,10 @@ export function useStream() {
           : "WebSocket error"
       );
     };
+  }, []);
+
+  const clearAlerts = useCallback(() => {
+    setAlerts([]);
   }, []);
 
   const disconnect = useCallback(() => {
@@ -85,9 +108,20 @@ export function useStream() {
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     connect();
-    return () => disconnect();
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN)) {
+        connect();
+      }
+    };
+    window.addEventListener("visibilitychange", onVisible);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener("visibilitychange", onVisible);
+      disconnect();
+    };
   }, [connect, disconnect]);
 
-  return { frame, status, statusDetail, alerts, paused, connected, error, reconnect: connect };
+  return { frame, status, statusDetail, alerts, paused, connected, error, reconnect: connect, clearAlerts };
 }

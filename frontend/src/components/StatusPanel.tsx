@@ -1,7 +1,7 @@
-import type { StreamStatus } from "../types";
+import type { StreamStatusDetail } from "../types";
 
 interface StatusPanelProps {
-  status: StreamStatus;
+  status: StreamStatusDetail;
   paused: boolean;
 }
 

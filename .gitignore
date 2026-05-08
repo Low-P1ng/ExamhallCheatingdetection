@@ -1,21 +1,70 @@
-# Env (keep .env.example)
+# =============================================================================
+# Secrets & local env — copy from *.env.example, never commit real .env files
+# =============================================================================
 .env
 .env.local
 .env.*.local
+frontend/.env
+frontend/.env.local
+backend/.env
 
-# Python
-backend/.venv/
-backend/__pycache__/
-backend/runs/
-backend/*.pt
-*.pyc
+# Keep templates (explicit allow — optional, documents intent)
+!.env.example
+!**/.env.example
 
-# Node
+# =============================================================================
+# Python (venv & packages you install later live here — not in git)
+# =============================================================================
+.venv/
+venv/
+**/venv/
+**/.venv/
+
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.cover
+htmlcov/
+
+# =============================================================================
+# Node / frontend build & tool stash
+# =============================================================================
+node_modules/
 frontend/node_modules/
 frontend/dist/
+**/dist/
+*.tsbuildinfo
+frontend/tsconfig.node.tsbuildinfo
+frontend/tsconfig.tsbuildinfo
+# Accidental emit next to vite.config.ts (source is .ts only)
+frontend/vite.config.js
+frontend/vite.config.d.ts
 
-# IDE
+# =============================================================================
+# ML artifacts & training outputs (large — reinstall / train locally)
+# =============================================================================
+backend/*.pt
+backend/runs/
+backend/yolov8n.pt
+
+# =============================================================================
+# Proof snapshots (JPEGs written at runtime — do not push student images)
+# =============================================================================
+backend/proofs/*
+!backend/proofs/.gitkeep
+
+# =============================================================================
+# IDE & OS
+# =============================================================================
 .idea/
 .vscode/
 *.swp
 *.swo
+.DS_Store
+Thumbs.db
