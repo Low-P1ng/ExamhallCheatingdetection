@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { CameraFeed } from "../components/CameraFeed";
 import { LiveClock } from "../components/LiveClock";
 import { MetricsBar } from "../components/MetricsBar";
+import { HallSessionPanel } from "../components/HallSessionPanel";
 import { MalpracticeLog } from "../components/MalpracticeLog";
 import { PauseToggle } from "../components/PauseToggle";
 import { AlertTimeline } from "../components/AlertTimeline";

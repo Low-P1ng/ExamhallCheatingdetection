@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import type { StreamPayload, StreamStatusDetail, Alert } from "../types";
+import type { StreamPayload, StreamStatusDetail, Alert, HallStatus } from "../types";
 import { getWsBaseUrl, BACKEND_URL_NOT_SET } from "../config";
 
 const getWsUrl = () => `${getWsBaseUrl()}/ws/admin`;
@@ -19,6 +19,7 @@ export function useStream() {
   const [statusDetail, setStatusDetail] = useState<StreamStatusDetail>({});
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [paused, setPaused] = useState(false);
+  const [hallStatus, setHallStatus] = useState<HallStatus | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
